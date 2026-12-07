@@ -1,29 +1,29 @@
 /**
  * Immediately Invoked Function Expression (IIFE) to encapsulate auto-login logic.
  */
-(async () => {    
+(async () => {
 
     const classScaduleTitle = await document.querySelector("#main-content .panel-heading h5").innerText;
-    if(classScaduleTitle!=='Class Schedule') return;
+    if (classScaduleTitle !== 'Class Schedule') return;
     console.log("Trying to update data if Available!!!");
-    
+
     const newExamSchedule = await parseExamSchadule();
     console.log(newExamSchedule);
-    if (newExamSchedule.schedule.length!==0 ) {
+    if (newExamSchedule.schedule.length !== 0) {
         chrome.storage.local.set({
             examSchedule: newExamSchedule
         });
-    }else{
+    } else {
         console.log("No New exam Routine!!");
     }
-    const routine = (await chrome.storage.local.get("routine")).routine||null;
-    if(routine!==null){
+    const routine = (await chrome.storage.local.get("routine")).routine || null;
+    if (routine !== null && routine.length > 0) {
         const course = routine[0].classes[0].course;
         const courses = Array.from(
             document.querySelectorAll(".scheduleTable .col-md-6 a")
         ).map(el => el.textContent.trim());
 
-        if(courses.includes(course)) {
+        if (courses.includes(course)) {
             console.log("No Updates are Available!!!");
             return;
         }
@@ -31,24 +31,24 @@
     console.log("Update Availaable!!!");
     console.log("Trying to Update");
     const data = await parseAllData();
-    if(data.completedInfo === null){
+    if (data.completedInfo === null) {
         console.log("Faild to update!")
         return;
     }
 
     await chrome.storage.local.set({
         routine: data.routine.map(day => ({
-          ...day,
-          classes: [...day.classes].sort(
-              (a, b) => _getMinutes(a.time) - _getMinutes(b.time)
-          )
-      })),
+            ...day,
+            classes: [...day.classes].sort(
+                (a, b) => _getMinutes(a.time) - _getMinutes(b.time)
+            )
+        })),
         currentCourses: data.currentCourses,
         completedInfo: data.completedInfo,
-        
+
     });
     await chrome.storage.local.set({
-      updateUnlocked: true,
+        updateUnlocked: true,
     });
     console.log("Auto Update Finished!!!!");
 

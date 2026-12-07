@@ -22,85 +22,72 @@ async function parseAllData() {
  * Parses the schedule and course list elements to build structured data for the routine and current courses.
  * @returns {Promise<Array>} Resolves with [routine, currentCourses].
  */
-function getRoutine(){
-  const rows = document.querySelectorAll(".scheduleTable .row");
-  const planMap = {};
-  rows.forEach((row) => {
-    const entries = row.querySelectorAll(".col-md-10 .col-md-6");
-    entries.forEach((entry) => {
-      const courseLink = entry.querySelector("a");
-      if (!courseLink) return;
+function getRoutine() {
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
 
-      const courseName = courseLink.innerText.trim();
-      const timeRoomText = entry.querySelector("div")?.innerText || "";
-      const timeMatch = timeRoomText.match(/Time:\s*(.*?)\s*Room:/i);
-      const roomMatch = timeRoomText.match(/Room:\s*(.*)/i);
+  const currentCourses = [];
+  const droppedKeys = new Set();
 
-      if (timeMatch && roomMatch) {
-        const timeStr = timeMatch[1].trim();
-        const room = roomMatch[1].trim();
-        const dayMatch = timeStr.match(/^(Sat|Sun|Mon|Tue|Wed|Thu|Fri)/i);
-        if (!dayMatch) return;
+  document.querySelectorAll(".StudentCourseList .panel.panel-primary").forEach((panel) => {
+    const body = panel.querySelector(".panel-body");
+    const match = clean(body?.childNodes[0]?.textContent)
+      .match(/^(\d+)\s*-\s*(.*?)\s*\[(\w+)\]$/);
+    if (!match) return;
+    const [, code, name, section] = match;
 
-        const day = dayMatch[1];
-        if (!planMap[day]) planMap[day] = [];
+    const dropped = [...body.querySelectorAll("label.label-danger")].some(
+      (l) => clean(l.textContent) === "Dropped" && !l.hasAttribute("data-cc-hidden"),
+    );
+    if (dropped) {
+      droppedKeys.add(`${name} [${section}]`);
+      return;
+    }
 
-        const exists = planMap[day].some(
-          (item) =>
-            item.course === courseName &&
-            item.time === timeStr &&
-            item.room === room,
-        );
-        if (!exists) {
-          planMap[day].push({ course: courseName, time: timeStr, room });
-        }
-      }
+    const resultDiv = [...body.querySelectorAll("div")].find((d) =>
+      clean(d.textContent).startsWith("Result"),
+    );
+
+    currentCourses.push({
+      name,
+      code,
+      section,
+      sectionStatus: clean(body.querySelector("label.label-info")?.textContent).replace(/[()]/g, ""),
+      status: clean(body.querySelector("label.label-success")?.textContent),
+      result: clean(resultDiv?.textContent).replace(/^Result\s*:\s*/, ""),
     });
   });
 
-  const orderedDays = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
-  const routine = orderedDays
+  // Used only for sorting. No AM/PM suffix means AM.
+  const startMinutes = (time) => {
+    const [, h, m, p] = time.match(/(\d{1,2}):(\d{1,2})\s*(AM|PM)?/i) || [0, 0, 0];
+    return ((+h % 12) + (p?.toUpperCase() === "PM" ? 12 : 0)) * 60 + +m;
+  };
+
+  const planMap = {};
+  document.querySelectorAll(".scheduleTable .col-md-10 .col-md-6").forEach((entry) => {
+    const course = clean(entry.querySelector("a")?.textContent);
+    const info = clean(entry.querySelector("div")?.textContent);
+    const match = info.match(/Time:\s*((Sat|Sun|Mon|Tue|Wed|Thu|Fri).*?)\s*Room:\s*(.*)/i);
+    if (!course || !match || droppedKeys.has(course)) return;
+
+    const [, time, day, room] = match;
+    planMap[day] ??= [];
+
+    const exists = planMap[day].some(
+      (item) => item.course === course && item.time === time && item.room === room,
+    );
+    if (!exists) planMap[day].push({ course, time, room });
+  });
+
+  const routine = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
     .filter((day) => planMap[day])
     .map((day) => ({
       day,
-      classes: planMap[day],
+      classes: planMap[day].sort((a, b) => startMinutes(a.time) - startMinutes(b.time)),
     }));
-  var currentCourses = [];
 
-  document
-    .querySelectorAll(".StudentCourseList .panel.panel-primary")
-    .forEach((panel) => {
-      const body = panel.querySelector(".panel-body");
-
-      const rawCourseLine = body.childNodes[0].textContent
-        .trim()
-        .match(/^(\d+)\s*-\s*(.*?)\s*\[(\w+)\]$/);
-      const name = rawCourseLine[2];
-      const code = rawCourseLine[1];
-      const section = rawCourseLine[3];
-      const sectionStatus =
-        body.querySelectorAll("label.label-info")[0]?.textContent.trim() || "";
-      const status =
-        body.querySelectorAll("label.label-success")[0]?.textContent.trim() ||
-        "";
-      const resultText =
-        [...body.querySelectorAll("div")]
-          .find((div) => div.textContent.includes("Result"))
-          ?.innerText.trim()
-          .replace("Result :", "")
-          .trim() || "";
-
-      currentCourses.push({
-        name,
-        code,
-        section,
-        sectionStatus: sectionStatus.replace(/[()]/g, ""),
-        status,
-        result: resultText,
-      });
-    });
   return { routine, currentCourses };
-};
+}
 
 /**
  * Retrieves completed courses, program name, and total credits from the AIUB portal Grade Report page.
@@ -108,7 +95,7 @@ function getRoutine(){
  * and the number of credits completed.
  * @returns {Promise<Object>} Resolves with an object: { completedCourseList, program, craditCompleted }.
  */
- async function getCompletedCourseList(url) {
+async function getCompletedCourseList(url) {
   let html = "";
 
   try {
